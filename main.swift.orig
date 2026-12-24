@@ -1,0 +1,52 @@
+import Cocoa
+
+let LEFT: CGKeyCode = 123, RIGHT: CGKeyCode = 124, DOWN: CGKeyCode = 125, UP: CGKeyCode = 126
+let THRESHOLD: CGFloat = 40
+var tap: CFMachPort?
+var gestureStart: CGPoint?
+
+func sendCtrl(_ key: CGKeyCode) {
+    let src = CGEventSource(stateID: .hidSystemState)
+    for down in [true, false] {
+        let e = CGEvent(keyboardEventSource: src, virtualKey: key, keyDown: down)
+        e?.flags = [.maskControl, .maskSecondaryFn, .maskNumericPad]
+        e?.post(tap: .cghidEventTap)
+    }
+}
+
+let mask = (1 << CGEventType.otherMouseDown.rawValue) | (1 << CGEventType.otherMouseUp.rawValue)
+tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
+    options: .defaultTap, eventsOfInterest: CGEventMask(mask),
+    callback: { _, type, event, _ in
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let t = tap { CGEvent.tapEnable(tap: t, enable: true) }
+            return Unmanaged.passUnretained(event)
+        }
+        let btn = event.getIntegerValueField(.mouseEventButtonNumber)
+        let isDown = (type == .otherMouseDown)
+        if isDown { NSLog("MXSpaces button %ld", btn) }
+
+        switch btn {
+        case 3, 4: // Back = desktop right, Forward = desktop left
+            if isDown { sendCtrl(btn == 4 ? LEFT : RIGHT) }
+            return nil
+        case 0...2: // normal clicks and middle button pass through
+            return Unmanaged.passUnretained(event)
+        default: // thumb gesture button
+            if isDown { gestureStart = event.location; return nil }
+            guard let start = gestureStart else { return nil }
+            gestureStart = nil
+            let dx = event.location.x - start.x, dy = event.location.y - start.y
+            CGWarpMouseCursorPosition(start)
+            if abs(dx) < THRESHOLD && abs(dy) < THRESHOLD { sendCtrl(UP) }
+            else if abs(dx) > abs(dy) { sendCtrl(dx < 0 ? RIGHT : LEFT) }
+            else { sendCtrl(dy < 0 ? UP : DOWN) }
+            return nil
+        }
+    }, userInfo: nil)
+
+guard let t = tap else { print("No permission yet"); exit(1) }
+let src = CFMachPortCreateRunLoopSource(nil, t, 0)
+CFRunLoopAddSource(CFRunLoopGetCurrent(), src, .commonModes)
+CGEvent.tapEnable(tap: t, enable: true)
+CFRunLoopRun()

@@ -1,0 +1,4 @@
+# The local signing key. Whoever has it can sign an app that macOS gives MXSpaces' permissions to.
+signing/
+
+.DS_Store
